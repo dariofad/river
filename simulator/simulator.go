@@ -395,7 +395,7 @@ func Start(
 	// Map specifications must be finalized before LoadAndAssign: that call
 	// creates the kernel maps, and changing a spec afterwards cannot resize an
 	// existing map.
-	if err := configureSignalMapSizes(spec, nof_signals_read+nof_signals_written); err != nil {
+	if err := configureSignalMapSizes(spec, nof_signals_read+nof_signals_written, CYCLES); err != nil {
 		log.Printf("Cannot configure signal map sizes: %v", err)
 		errCh <- my_types.NewSimulationError(my_types.ErrCategoryEBPF, err)
 		return
