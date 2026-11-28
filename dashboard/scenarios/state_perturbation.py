@@ -37,6 +37,21 @@ def build_request(filename: str, manifest: dict[str, Any]) -> dict[str, Any]:
             }
         ]
         delay = 3
+    elif filename == "narmamaglev":
+        trajectory = {"narmamaglev_v1.narmamaglev_v1_U.Ref": [0.0] * cycles}
+        perturbations = [
+            {
+                "TIME": min(1500, max(0, cycles - 2)),
+                "NAME": "narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B2",
+                "VALUE": 0.50,
+            },
+            {
+                "TIME": min(2800, max(0, cycles - 1)),
+                "NAME": "narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B2",
+                "VALUE": 0.90790507647934138,
+            },
+        ]
+        delay = 0
     else:
         trajectory = {
             "AbstractFuelControl_M1.AbstractFuelControl_M1_U.PedalAngle": [0.0]

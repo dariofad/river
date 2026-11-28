@@ -19,20 +19,26 @@ list:
 	@echo '2 --- Signal Addition'
 	@echo '3 --- Abstract Fuel Control'
 	@echo '4 --- Uprobe multi test model'
+	@echo '5 --- NARMA-L2 Maglev'
 	@echo 'LIST OF DEMOS AVAILABLE:'
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(MONIT)" "m=1 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(MONIT)" "m=2 c=2"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(MONIT)" "m=3 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(MONIT)" "m=4 c=1"
+	@printf "make %$(WIDTH)s %s\t%s\n" "$(MONIT)" "m=5 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(FALS)"  "m=1 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(FALS)"  "m=2 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(FALS)"  "m=3 c=2"
+	@printf "make %$(WIDTH)s %s\t%s\n" "$(FALS)"  "m=5 c=2"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(SIGN)"  "m=1 c=2"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(SIGN)"  "m=2 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(SIGN)"  "m=3 c=2"
+	@printf "make %$(WIDTH)s %s\t%s\n" "$(SIGN)"  "m=5 c=2"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=1 c=3"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=2 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=3 c=3"
+	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=5 c=3"
+	@echo 'NARMA-L2 SHOWCASE: make narma SCENARIO=<baseline|offline|online-signal|attack-nn-bias|attack-actuator|attack-memory|defense-enforce>'
 
 clean_cache:
 	@ echo "Cleaning the KeyValue cache..."
@@ -55,3 +61,7 @@ state: clean_cache
 	@ chmod +x ../simulator/_utils/list_signals.py
 	@ ../simulator/_utils/list_signals.py < ../simulator/demos/m$(m)_c$(c).river.yaml
 	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_state.py $(HOST) $(m) $(c)
+
+SCENARIO ?= defense-enforce
+narma: clean_cache
+	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_narma_showcase.py $(HOST) $(SCENARIO)

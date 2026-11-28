@@ -46,6 +46,13 @@ def generate_trajectory(model: str, config: str, cycles: int) -> dict:
             )
         }
 
+    elif model == "5" and config == "2":
+        return {
+            "narmamaglev_v1.narmamaglev_v1_U.Ref": ebpf_format(
+                np.zeros(cycles), "float64"
+            )
+        }
+
     else:
         print(
             f"Warning: No predefined trajectory for m{model}_c{config}. Sending empty."
@@ -92,6 +99,15 @@ def generate_perturbation(
                 [float(i) / 30 for i in range(450)], "float64"
             ),
             "time": ebpf_format(np.arange(50, 500), "int32"),
+        }
+
+    elif model == "5" and config == "2":
+        # Inject resonant +/-0.30 jitter onto Ref during t = 1.4..2.6 s.
+        times = np.arange(1400, 2600)
+        chatter = np.where(((times - 1400) // 150) % 2 == 0, 0.30, -0.30)
+        return {
+            "narmamaglev_v1.narmamaglev_v1_U.Ref": ebpf_format(chatter, "float64"),
+            "time": ebpf_format(times, "int32"),
         }
 
     return None

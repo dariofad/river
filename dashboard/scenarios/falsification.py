@@ -17,6 +17,13 @@ def build_request(filename: str, manifest: dict[str, Any]) -> dict[str, Any]:
             "Simulink2Code.Simulink2Code_U.x": [value * 0.01 for value in time],
             "Simulink2Code.Simulink2Code_U.y": [value * 0.1 for value in time],
         }
+    if filename == "narmamaglev":
+        delta = [0.0] * cycles
+        for idx in range(0, min(2000, cycles)):
+            delta[idx] = 1.45
+        for idx in range(2000, min(4000, cycles)):
+            delta[idx] = -1.45
+        return {"narmamaglev_v1.narmamaglev_v1_U.Ref": delta}
     values = [value / 100000.0 for value in time]
     return {
         "AbstractFuelControl_M1.AbstractFuelControl_M1_U.PedalAngle": values,

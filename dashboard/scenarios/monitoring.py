@@ -20,6 +20,13 @@ def build_request(filename: str, manifest: dict[str, Any]) -> dict[str, Any]:
                 value / 100000.0 for value in time
             ]
         }
+    if filename == "narmamaglev":
+        delta = [0.0] * cycles
+        for idx in range(0, min(2000, cycles)):
+            delta[idx] = 0.8
+        for idx in range(2000, min(4000, cycles)):
+            delta[idx] = -1.2
+        return {"narmamaglev_v1.narmamaglev_v1_U.Ref": delta}
     return {"Tester.extU.y": [10.0] * cycles, "Tester.extU.z": [100.0] * cycles}
 
 

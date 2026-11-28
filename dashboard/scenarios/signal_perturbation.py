@@ -46,6 +46,21 @@ def build_request(filename: str, manifest: dict[str, Any]) -> dict[str, Any]:
                     },
                 }
             )
+    elif filename == "narmamaglev":
+        trajectory = {"narmamaglev_v1.narmamaglev_v1_U.Ref": [0.0] * cycles}
+        start = min(1400, max(0, cycles - 1200))
+        end = min(start + 1200, cycles)
+        times = list(range(start, end))
+        jitter = [0.30 if ((t - start) // 150) % 2 == 0 else -0.30 for t in times]
+        perturbations = [
+            {
+                "delay": 0,
+                "data": {
+                    "narmamaglev_v1.narmamaglev_v1_U.Ref": jitter,
+                    "time": times,
+                },
+            }
+        ]
     else:
         values = [value / 100000.0 for value in time_values]
         trajectory = {

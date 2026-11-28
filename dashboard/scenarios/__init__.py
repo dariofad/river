@@ -8,10 +8,10 @@ SCENARIOS = {
 }
 
 SUPPORTED_BINARIES = {
-    "monitoring": {"dualACC", "Simulink2Code", "fuel_control", "Tester"},
-    "falsification": {"dualACC", "Simulink2Code", "fuel_control"},
-    "state_perturbation": {"dualACC", "Simulink2Code", "fuel_control"},
-    "signal_perturbation": {"dualACC", "Simulink2Code", "fuel_control"},
+    "monitoring": {"dualACC", "Simulink2Code", "fuel_control", "Tester", "narmamaglev"},
+    "falsification": {"dualACC", "Simulink2Code", "fuel_control", "narmamaglev"},
+    "state_perturbation": {"dualACC", "Simulink2Code", "fuel_control", "narmamaglev"},
+    "signal_perturbation": {"dualACC", "Simulink2Code", "fuel_control", "narmamaglev"},
 }
 
 DEMO_MANIFESTS = {
@@ -19,4 +19,5 @@ DEMO_MANIFESTS = {
     "Simulink2Code": ["m2_c1.river.yaml", "m2_c2.river.yaml"],
     "fuel_control": ["m3_c1.river.yaml", "m3_c2.river.yaml", "m3_c3.river.yaml"],
     "Tester": ["m4_c1.river.yaml"],
+    "narmamaglev": ["m5_c1.river.yaml", "m5_c2.river.yaml", "m5_c3.river.yaml"],
 }

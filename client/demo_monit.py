@@ -30,6 +30,14 @@ def generate_trajectory(model: str, config: str) -> dict:
             "Tester.extU.z": ebpf_format(np.full(10, 100.0), "float64"),
         }
 
+    elif model == "5" and config == "1":
+        # Baseline Ref in main.cpp is [1.5, 2.5] every 2000 steps.
+        # Add an offline customization reshaping the trajectory to [2.3, 1.3].
+        delta = np.zeros(4001, dtype=np.float64)
+        delta[:2000] = 0.8
+        delta[2000:4000] = -1.2
+        return {"narmamaglev_v1.narmamaglev_v1_U.Ref": ebpf_format(delta, "float64")}
+
     print(f"Warning: No predefined trajectory for m{model}_c{config}. Sending empty.")
     return {}
 

@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+import numpy as np
 from active_manifest import read_manifest_text
 from river_api import RiverSession, ebpf_format, get_time_array
 
@@ -29,6 +30,13 @@ def generate_trajectory(model: str, config: str) -> dict:
                 t / 100000.0, "float64"
             ),
         }
+
+    elif model == "5" and config == "2":
+        # Push Ref near the ARCH-COMP bounds [1.0, 3.0]: [2.95, 1.05].
+        delta = np.zeros(4001, dtype=np.float64)
+        delta[:2000] = 1.45
+        delta[2000:4000] = -1.45
+        return {"narmamaglev_v1.narmamaglev_v1_U.Ref": ebpf_format(delta, "float64")}
 
     print(f"Warning: No predefined trajectory for m{model}_c{config}. Sending empty.")
     return {}

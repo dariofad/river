@@ -35,6 +35,13 @@ def generate_trajectory(model: str, config: str, cycles: int) -> dict:
     elif model == "1" and config == "3":
         return {"egoCar.egoCar_Y.d_rel": ebpf_format(np.zeros(451), "float64")}
 
+    elif model == "5" and config == "3":
+        return {
+            "narmamaglev_v1.narmamaglev_v1_U.Ref": ebpf_format(
+                np.zeros(cycles), "float64"
+            )
+        }
+
     print(f"Warning: No predefined trajectory for m{model}_c{config}. Sending empty.")
     return {}
 
@@ -73,6 +80,21 @@ def generate_perturbation(model: str, config: str) -> list | None:
                 }
             )
         return perturbations
+
+    elif model == "5" and config == "3":
+        # Alter the NARMA-L2 output bias at t = 1.5 s, then restore it at t = 2.8 s.
+        return [
+            {
+                "TIME": 1500,
+                "NAME": "narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B2",
+                "VALUE": 0.50,
+            },
+            {
+                "TIME": 2800,
+                "NAME": "narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B2",
+                "VALUE": 0.90790507647934138,
+            },
+        ]
 
     return None
 
