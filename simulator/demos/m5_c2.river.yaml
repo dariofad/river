@@ -1,0 +1,280 @@
+version: 1
+artifact:
+    # Template fields resolved by `river-manifest repair` using MODELS_DIR.
+    binary: $MODELS_DIR/narmamaglev_v1_ert_rtw/narmamaglev
+    build_id: $BUILD_ID
+settings:
+    cycles: 4001
+    sample_every: 3
+    timer:
+        model: narmamaglev_v1
+        hook: step
+models:
+-   name: narmamaglev_v1
+    enabled: true
+    hooks:
+    -   id: step
+        phase: entry
+        action: write
+        data:
+        - narmamaglev_v1.narmamaglev_v1_U.Ref
+    -   id: step
+        phase: post_outputs
+        action: read
+        data:
+        - narmamaglev_v1.narmamaglev_v1_U.Ref
+        - narmamaglev_v1.narmamaglev_v1_Y.Pos
+        - narmamaglev_v1.narmamaglev_v1_Y.NNPos
+        - narmamaglev_v1.narmamaglev_v1_X.Velocity_CSTATE
+        - narmamaglev_v1.narmamaglev_v1_DW.UnitDelay4_DSTATE
+    available_hooks:
+    -   id: getRTM
+    -   id: initialize
+    -   id: narmamaglev_v1_derivatives
+    -   id: rt_ertODEUpdateContinuousStates
+    -   id: setExternalInputs
+    -   id: step
+    -   id: terminate
+    inputs:
+    -   name: Ref
+        path: narmamaglev_v1.narmamaglev_v1_U.Ref
+        category: input
+        type: float64
+        supported: true
+    outputs:
+    -   name: Pos
+        path: narmamaglev_v1.narmamaglev_v1_Y.Pos
+        category: output
+        type: float64
+        supported: true
+    -   name: NNPos
+        path: narmamaglev_v1.narmamaglev_v1_Y.NNPos
+        category: output
+        type: float64
+        supported: true
+    states:
+    -   name: UnitDelay4_DSTATE
+        path: narmamaglev_v1.narmamaglev_v1_DW.UnitDelay4_DSTATE
+        category: block_state
+        type: float64
+        supported: true
+    -   name: DiscreteStateSpace4_DSTATE
+        path: narmamaglev_v1.narmamaglev_v1_DW.DiscreteStateSpace4_DSTATE
+        category: block_state
+        type: '[3]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: Position_CSTATE
+        path: narmamaglev_v1.narmamaglev_v1_X.Position_CSTATE
+        category: continuous_state
+        type: float64
+        supported: true
+    -   name: Velocity_CSTATE
+        path: narmamaglev_v1.narmamaglev_v1_X.Velocity_CSTATE
+        category: continuous_state
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_B1
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B1
+        category: parameter
+        type: '[9]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_B2
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B2
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_B3
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B3
+        category: parameter
+        type: '[9]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_B4
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_B4
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_IW1_1
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_IW1_1
+        category: parameter
+        type: '[36]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_IW3_2
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_IW3_2
+        category: parameter
+        type: '[36]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_IW5_3
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_IW5_3
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_LW2_1
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_LW2_1
+        category: parameter
+        type: '[9]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_LW4_3
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_LW4_3
+        category: parameter
+        type: '[9]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: NARMAL2Controller_LW5_4
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_LW5_4
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_LW6_2
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_LW6_2
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_LW6_5
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_LW6_5
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_Normalize
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_Normalize
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_max_i
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_max_i
+        category: parameter
+        type: float64
+        supported: true
+    -   name: NARMAL2Controller_min_i
+        path: narmamaglev_v1.narmamaglev_v1_P.NARMAL2Controller_min_i
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Position_IC
+        path: narmamaglev_v1.narmamaglev_v1_P.Position_IC
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Switch1_Threshold
+        path: narmamaglev_v1.narmamaglev_v1_P.Switch1_Threshold
+        category: parameter
+        type: float64
+        supported: true
+    -   name: UnitDelay4_InitialCondition
+        path: narmamaglev_v1.narmamaglev_v1_P.UnitDelay4_InitialCondition
+        category: parameter
+        type: float64
+        supported: true
+    -   name: DiscreteStateSpace4_A
+        path: narmamaglev_v1.narmamaglev_v1_P.DiscreteStateSpace4_A
+        category: parameter
+        type: float64
+        supported: true
+    -   name: DiscreteStateSpace4_B
+        path: narmamaglev_v1.narmamaglev_v1_P.DiscreteStateSpace4_B
+        category: parameter
+        type: '[2]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: DiscreteStateSpace4_C
+        path: narmamaglev_v1.narmamaglev_v1_P.DiscreteStateSpace4_C
+        category: parameter
+        type: '[2]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: DiscreteStateSpace4_D
+        path: narmamaglev_v1.narmamaglev_v1_P.DiscreteStateSpace4_D
+        category: parameter
+        type: '[2]real_T'
+        supported: false
+        reason: only scalar primitive values are supported
+    -   name: DiscreteStateSpace4_InitialCond
+        path: narmamaglev_v1.narmamaglev_v1_P.DiscreteStateSpace4_InitialCond
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gain_Gain
+        path: narmamaglev_v1.narmamaglev_v1_P.Gain_Gain
+        category: parameter
+        type: float64
+        supported: true
+    -   name: one_Value
+        path: narmamaglev_v1.narmamaglev_v1_P.one_Value
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gain1_Gain
+        path: narmamaglev_v1.narmamaglev_v1_P.Gain1_Gain
+        category: parameter
+        type: float64
+        supported: true
+    -   name: one1_Value
+        path: narmamaglev_v1.narmamaglev_v1_P.one1_Value
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gain_Gain_j
+        path: narmamaglev_v1.narmamaglev_v1_P.Gain_Gain_j
+        category: parameter
+        type: float64
+        supported: true
+    -   name: one_Value_e
+        path: narmamaglev_v1.narmamaglev_v1_P.one_Value_e
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gain1_Gain_k
+        path: narmamaglev_v1.narmamaglev_v1_P.Gain1_Gain_k
+        category: parameter
+        type: float64
+        supported: true
+    -   name: one1_Value_i
+        path: narmamaglev_v1.narmamaglev_v1_P.one1_Value_i
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Switch3_Threshold
+        path: narmamaglev_v1.narmamaglev_v1_P.Switch3_Threshold
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Switch2_Threshold
+        path: narmamaglev_v1.narmamaglev_v1_P.Switch2_Threshold
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Switch_Threshold
+        path: narmamaglev_v1.narmamaglev_v1_P.Switch_Threshold
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gain_Gain_l
+        path: narmamaglev_v1.narmamaglev_v1_P.Gain_Gain_l
+        category: parameter
+        type: float64
+        supported: true
+    -   name: mass_Value
+        path: narmamaglev_v1.narmamaglev_v1_P.mass_Value
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Velocity_IC
+        path: narmamaglev_v1.narmamaglev_v1_P.Velocity_IC
+        category: parameter
+        type: float64
+        supported: true
+    -   name: ViscousFriction_Gain
+        path: narmamaglev_v1.narmamaglev_v1_P.ViscousFriction_Gain
+        category: parameter
+        type: float64
+        supported: true
+    -   name: Gravity_Value
+        path: narmamaglev_v1.narmamaglev_v1_P.Gravity_Value
+        category: parameter
+        type: float64
+        supported: true
