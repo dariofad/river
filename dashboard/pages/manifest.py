@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 import yaml
+from code_editor import code_editor
 from manifest_tools import (
     DEMOS_DIR,
     extract_signals,
@@ -16,6 +18,21 @@ from manifest_tools import (
     repair_manifest,
 )
 from templates import DEMO_MANIFESTS, DEMOS_BY_ID, build_custom_script
+
+
+def _validate_manifest(
+    yaml_text: str,
+) -> tuple[dict[str, Any] | None, str | None, int | None]:
+    try:
+        return parse_manifest(yaml_text), None, None
+    except yaml.MarkedYAMLError as exc:
+        line = exc.problem_mark.line + 1 if exc.problem_mark is not None else None
+        detail = exc.problem or str(exc)
+        msg = f"Line {line}: {detail}" if line else detail
+        return None, msg, line
+    except (ValueError, yaml.YAMLError) as exc:
+        return None, str(exc), None
+
 
 render_stepper(2)
 
@@ -80,7 +97,6 @@ if template_choices:
                 st.error(str(exc))
             else:
                 st.session_state["manifest_yaml"] = new_yaml
-                st.session_state["_manifest_editor"] = new_yaml
                 st.session_state["manifest_warnings"] = warnings
                 st.rerun()
 
@@ -88,35 +104,23 @@ warnings_text = st.session_state.get("manifest_warnings", "")
 if warnings_text:
     st.warning(warnings_text)
 
-if "_manifest_editor" not in st.session_state:
-    st.session_state["_manifest_editor"] = st.session_state["manifest_yaml"]
-
-
-def _sync_manifest_editor() -> None:
-    st.session_state["manifest_yaml"] = st.session_state["_manifest_editor"]
-
+_, _, initial_err_line = _validate_manifest(st.session_state["manifest_yaml"])
 
 col_editor, col_info = st.columns([3, 2])
 
 with col_editor:
-    manifest_text = st.text_area(
+    manifest_text = code_editor(
         "Editable YAML manifest",
-        key="_manifest_editor",
+        state_key="manifest_yaml",
+        language="yaml",
         height=520,
-        on_change=_sync_manifest_editor,
-        help=(
-            "Configure simulation cycles, sampling period, hooks, "
-            "and read/write signals."
-        ),
+        error_line=initial_err_line,
     )
-    st.session_state["manifest_yaml"] = manifest_text
 
-parsed_manifest: dict | None = None
-parse_error: str | None = None
-try:
-    parsed_manifest = parse_manifest(manifest_text)
-except (ValueError, yaml.YAMLError) as exc:
-    parse_error = str(exc)
+parsed_manifest, parse_error, _ = _validate_manifest(manifest_text)
+
+if parse_error is not None:
+    col_editor.error(f"YAML syntax error — {parse_error}")
 
 with col_info:
     st.subheader("Manifest summary")
@@ -135,10 +139,13 @@ with col_info:
             else "—"
         )
 
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Cycles", cycles)
-        m2.metric("Sample every", sample_every)
-        m3.metric("Timer", timer_label)
+        st.markdown("**Settings**")
+        st.code(
+            f"cycles:       {cycles}\n"
+            f"sample_every: {sample_every}\n"
+            f"timer:        {timer_label}",
+            language="text",
+        )
 
         signals = extract_signals(parsed_manifest)
         write_sigs = [s for s in signals if "write" in s.actions]
@@ -208,7 +215,6 @@ if nav_next.button(
             )
             parsed_manifest = parse_manifest(final_yaml)
             st.session_state["manifest_yaml"] = final_yaml
-            st.session_state["_manifest_editor"] = final_yaml
     except (OSError, RuntimeError, ValueError, yaml.YAMLError) as exc:
         st.error(str(exc))
         st.stop()
@@ -222,7 +228,6 @@ if nav_next.button(
         refreshed = build_custom_script(parsed_manifest, mode=mode)
         st.session_state["sim_code"] = refreshed
         st.session_state["sim_code_auto"] = refreshed
-        st.session_state.pop("_sim_editor", None)
 
     st.session_state["parsed_manifest"] = parsed_manifest
     st.switch_page("pages/simulation.py")

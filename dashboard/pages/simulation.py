@@ -8,6 +8,7 @@ from typing import cast
 import pandas as pd
 import streamlit as st
 import yaml
+from code_editor import code_editor, format_python_code
 from manifest_tools import (
     extract_signals,
     manifest_cycles,
@@ -18,6 +19,17 @@ from manifest_tools import (
 )
 from runner import SimulationRun, launch_simulation
 from templates import CUSTOM_MODES, DEMOS_BY_ID, build_custom_script
+
+
+def _check_python_syntax(code: str) -> tuple[str | None, int | None]:
+    try:
+        ast.parse(code, filename="simulation_script.py")
+        return None, None
+    except SyntaxError as exc:
+        line = exc.lineno
+        msg = f"Line {line}: {exc.msg}" if line else exc.msg
+        return msg, line
+
 
 render_stepper(3)
 
@@ -66,7 +78,9 @@ if active_demo is not None:
     template_options["demo_default"] = f"Demo default ({active_demo.make_cmd})"
 template_options.update(CUSTOM_MODES)
 
-bar_host, bar_tmpl, bar_btn = st.columns([2, 2, 1], vertical_alignment="bottom")
+bar_host, bar_tmpl, bar_load, bar_fmt = st.columns(
+    [2, 2, 1, 1], vertical_alignment="bottom"
+)
 server_host = (
     bar_host.text_input(
         "River server host",
@@ -86,7 +100,7 @@ selected_template = bar_tmpl.selectbox(
     ),
 )
 
-if bar_btn.button("Load template", width="stretch"):
+if bar_load.button("Load template", width="stretch"):
     if selected_template == "demo_default" and active_demo is not None:
         new_code = active_demo.script
     else:
@@ -94,46 +108,54 @@ if bar_btn.button("Load template", width="stretch"):
         new_code = build_custom_script(manifest, mode=selected_template)
     st.session_state["sim_code"] = new_code
     st.session_state["sim_code_auto"] = new_code
-    st.session_state["_sim_editor"] = new_code
     st.rerun()
 
-if "_sim_editor" not in st.session_state:
-    st.session_state["_sim_editor"] = st.session_state["sim_code"]
+format_err: str | None = None
+if bar_fmt.button(
+    "Format code",
+    width="stretch",
+    help="Auto-format indentation and style with `ruff`.",
+):
+    try:
+        st.session_state["sim_code"] = format_python_code(
+            st.session_state.get("sim_code", "")
+        )
+    except RuntimeError as exc:
+        format_err = str(exc)
+    else:
+        st.rerun()
 
+if format_err is not None:
+    st.warning(format_err)
 
-def _sync_sim_editor() -> None:
-    st.session_state["sim_code"] = st.session_state["_sim_editor"]
-
+_, initial_err_line = _check_python_syntax(st.session_state.get("sim_code", ""))
 
 col_code, col_ref = st.columns([3, 2])
 
 with col_code:
-    sim_code = st.text_area(
-        "Python simulation script (`river_api`)",
-        key="_sim_editor",
-        height=480,
-        on_change=_sync_sim_editor,
-        help=(
-            "Write standard Python using `river_api` (`RiverSession`, `ebpf_format`, "
-            "`get_time_array`). Edits are preserved when navigating across pages."
-        ),
+    sim_code = code_editor(
+        "Python simulation script (river_api)",
+        state_key="sim_code",
+        language="python",
+        height=500,
+        error_line=initial_err_line,
     )
-    st.session_state["sim_code"] = sim_code
 
-syntax_error: str | None = None
-try:
-    ast.parse(sim_code, filename="simulation_script.py")
-except SyntaxError as exc:
-    syntax_error = f"Line {exc.lineno}: {exc.msg}"
-
+syntax_error, _ = _check_python_syntax(sim_code)
 if syntax_error is not None:
     col_code.error(f"Python syntax error — {syntax_error}")
 
+signals = extract_signals(manifest)
+supported_signals = sorted(
+    (s for s in signals if s.supported),
+    key=lambda s: (0 if s.actions else 1, s.path),
+)
+
 with col_ref:
-    st.subheader("River API & signals reference")
+    st.subheader("Signals & API reference")
     with st.expander("Pre-defined variables & `river_api` helpers", expanded=True):
         st.markdown(
-            "- `HOST`: target River server (`" + server_host + "`)\n"
+            f"- `HOST`: target River server (`{server_host}`)\n"
             f"- `CYCLES`: manifest `settings.cycles` (`{cycles}`)\n"
             "- `MANIFEST_TEXT` / `MANIFEST`: active YAML string & parsed dict\n"
             "- `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`: Redis connection settings\n"
@@ -142,12 +164,7 @@ with col_ref:
             "- `ebpf_format(array, dtype)` · `get_time_array(CYCLES, step=1.0)`"
         )
 
-    signals = extract_signals(manifest)
-    supported_signals = sorted(
-        (s for s in signals if s.supported),
-        key=lambda s: (0 if s.actions else 1, s.path),
-    )
-    st.markdown(f"**Available manifest signals ({len(supported_signals)})**")
+    st.subheader(f"Available manifest signals ({len(supported_signals)})")
     if supported_signals:
         sig_df = pd.DataFrame(
             [
@@ -160,7 +177,7 @@ with col_ref:
                 for s in supported_signals
             ]
         )
-        st.dataframe(sig_df, height=280, width="stretch", hide_index=True)
+        st.dataframe(sig_df, height=300, width="stretch", hide_index=True)
     else:
         st.caption("No supported scalar signals found in the active manifest.")
 
@@ -191,7 +208,6 @@ if nav_run.button(
             )
             manifest = parse_manifest(active_yaml)
             st.session_state["manifest_yaml"] = active_yaml
-            st.session_state.pop("_manifest_editor", None)
 
         prev_run = cast(SimulationRun | None, st.session_state.get("sim_run"))
         if prev_run is not None:

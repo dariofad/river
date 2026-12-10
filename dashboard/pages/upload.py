@@ -65,8 +65,6 @@ def _load_demo_into_state(demo: DemoSpec, models_dir: str) -> None:
     st.session_state["sim_code"] = demo.script
     st.session_state["sim_code_auto"] = demo.script
     st.session_state["experiment_label"] = f"{demo.category} — {demo.label}"
-    st.session_state.pop("_manifest_editor", None)
-    st.session_state.pop("_sim_editor", None)
 
 
 if selected_source == "demo":
@@ -233,6 +231,4 @@ else:
         st.session_state["sim_code"] = auto_script
         st.session_state["sim_code_auto"] = auto_script
         st.session_state["experiment_label"] = f"Custom binary — {filename}"
-        st.session_state.pop("_manifest_editor", None)
-        st.session_state.pop("_sim_editor", None)
         st.switch_page("pages/manifest.py")
