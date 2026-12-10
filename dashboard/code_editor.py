@@ -42,6 +42,9 @@ _CSS = """
   margin-bottom: 0.35rem;
   color: var(--st-text-color, inherit);
 }
+.ce-label:empty {
+  display: none;
+}
 .ce-box {
   display: flex;
   border: 1px solid rgba(128, 128, 128, 0.35);

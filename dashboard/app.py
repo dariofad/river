@@ -14,21 +14,17 @@ def main() -> None:
     results_only = "--results-only" in sys.argv[1:]
     st.session_state["results_only_mode"] = results_only
 
-    if results_only:
-        page = st.navigation(
-            [st.Page("pages/results.py", title="Results", default=True)],
-            position="hidden",
-        )
-    else:
-        page = st.navigation(
-            [
-                st.Page("pages/upload.py", title="1. Model & Demo", default=True),
-                st.Page("pages/manifest.py", title="2. Manifest"),
-                st.Page("pages/simulation.py", title="3. Simulation"),
-                st.Page("pages/results.py", title="4. Results"),
-            ],
-            position="sidebar",
-        )
+    pages = (
+        [st.Page("pages/results.py", title="Results", default=True)]
+        if results_only
+        else [
+            st.Page("pages/upload.py", title="1. Model & Demo", default=True),
+            st.Page("pages/manifest.py", title="2. Manifest"),
+            st.Page("pages/simulation.py", title="3. Simulation"),
+            st.Page("pages/results.py", title="4. Results"),
+        ]
+    )
+    page = st.navigation(pages, position="hidden")
     page.run()
 
 

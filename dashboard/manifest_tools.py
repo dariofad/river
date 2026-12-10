@@ -17,12 +17,40 @@ MANIFEST_TOOL = Path(
     os.environ.get("RIVER_MANIFEST_TOOL", REPOSITORY_ROOT / "river-manifest")
 ).expanduser()
 
-STEP_PAGES = (
-    (1, "1. Model & Demo", "pages/upload.py"),
-    (2, "2. Manifest", "pages/manifest.py"),
-    (3, "3. Simulation", "pages/simulation.py"),
-    (4, "4. Results", "pages/results.py"),
+STEP_LABELS = (
+    (1, "1. Model"),
+    (2, "2. Manifest"),
+    (3, "3. Simulation"),
+    (4, "4. Results"),
 )
+
+_HEADER_CSS = """
+<style>
+div.block-container { padding-top: 2rem; padding-bottom: 2.5rem; }
+.rv-tracker {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.8rem;
+  opacity: 0.88;
+  flex-wrap: wrap;
+}
+.rv-step {
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  opacity: 0.55;
+}
+.rv-step-done { opacity: 0.82; }
+.rv-step-active {
+  opacity: 1;
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.16);
+  border: 1px solid rgba(128, 128, 128, 0.3);
+}
+.rv-sep { opacity: 0.35; font-size: 0.75rem; }
+</style>
+"""
 SCALAR_TYPES = set(
     "bool int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64".split()
 )
@@ -325,24 +353,34 @@ def validate_manifest_config(
     return errors, warnings
 
 
-def render_stepper(current_step: int) -> None:
-    has_manifest = bool(st.session_state.get("manifest_yaml"))
-    unlocked = {
-        1: True,
-        2: has_manifest or bool(st.session_state.get("binary_path")),
-        3: has_manifest,
-        4: True,
-    }
-    cols = st.columns(len(STEP_PAGES))
-    for col, (step_num, title, page_path) in zip(cols, STEP_PAGES, strict=True):
-        is_current = step_num == current_step
-        if col.button(
-            title,
-            key=f"_nav_step_{step_num}",
-            type="primary" if is_current else "secondary",
-            disabled=not unlocked[step_num],
-            width="stretch",
-        ):
-            if not is_current:
-                st.switch_page(page_path)
-    st.divider()
+def render_page_header(
+    current_step: int,
+    title: str,
+    subtitle: str = "",
+    *,
+    show_tracker: bool = True,
+) -> None:
+    st.html(_HEADER_CSS)
+    if show_tracker:
+        nav_col, track_col = st.columns([1, 3], vertical_alignment="center")
+        nav_col.page_link(
+            "pages/upload.py",
+            label="Home",
+            icon=":material/home:",
+            disabled=(current_step == 1),
+        )
+        parts: list[str] = []
+        for num, label in STEP_LABELS:
+            cls = (
+                "rv-step rv-step-active"
+                if num == current_step
+                else "rv-step rv-step-done"
+                if num < current_step
+                else "rv-step"
+            )
+            parts.append(f'<span class="{cls}">{label}</span>')
+        sep = '<span class="rv-sep">›</span>'
+        track_col.html(f'<div class="rv-tracker">{sep.join(parts)}</div>')
+    st.subheader(title)
+    if subtitle:
+        st.caption(subtitle)

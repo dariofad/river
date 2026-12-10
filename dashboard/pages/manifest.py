@@ -14,7 +14,7 @@ from manifest_tools import (
     manifest_cycles,
     needs_repair,
     parse_manifest,
-    render_stepper,
+    render_page_header,
     repair_manifest,
     validate_manifest_config,
 )
@@ -35,11 +35,8 @@ def _validate_manifest(
         return None, str(exc), None
 
 
-render_stepper(2)
-
-st.title("2. Review & Edit the Manifest")
-
 if not st.session_state.get("manifest_yaml"):
+    render_page_header(2, "2. Manifest Configuration")
     st.warning("Select a built-in demo or upload a model binary first.")
     if st.button("← Go to Model & Demo", type="primary"):
         st.switch_page("pages/upload.py")
@@ -52,8 +49,10 @@ models_dir = st.session_state.get("models_dir")
 demo_id = st.session_state.get("demo_id")
 active_demo = DEMOS_BY_ID.get(demo_id) if demo_id else None
 
-st.caption(
-    f"Active experiment: **{st.session_state.get('experiment_label', binary_name)}**"
+render_page_header(
+    2,
+    "2. Manifest Configuration",
+    f"Active experiment: **{st.session_state.get('experiment_label', binary_name)}**",
 )
 
 template_choices: list[str] = []
@@ -109,26 +108,26 @@ _, _, initial_err_line = _validate_manifest(st.session_state["manifest_yaml"])
 
 col_editor, col_info = st.columns([3, 2])
 
-with col_editor:
+with col_editor, st.container(border=True):
+    st.markdown("**YAML manifest**")
     manifest_text = code_editor(
-        "Editable YAML manifest",
+        "",
         state_key="manifest_yaml",
         language="yaml",
-        height=520,
+        height=480,
         error_line=initial_err_line,
     )
+    parsed_manifest, parse_error, _ = _validate_manifest(manifest_text)
+    if parse_error is not None:
+        st.error(f"YAML syntax error — {parse_error}")
 
-parsed_manifest, parse_error, _ = _validate_manifest(manifest_text)
 semantic_errors: list[str] = []
 semantic_warnings: list[str] = []
 if parsed_manifest is not None:
     semantic_errors, semantic_warnings = validate_manifest_config(parsed_manifest)
 
-if parse_error is not None:
-    col_editor.error(f"YAML syntax error — {parse_error}")
-
-with col_info:
-    st.subheader("Manifest summary")
+with col_info, st.container(border=True):
+    st.markdown("**Manifest summary**")
     if parse_error is not None or parsed_manifest is None:
         st.error(f"YAML validation error: {parse_error}")
     else:
@@ -148,7 +147,7 @@ with col_info:
             else "—"
         )
 
-        st.markdown("**Settings**")
+        st.caption("Settings")
         st.code(
             f"cycles:       {cycles}\n"
             f"sample_every: {sample_every}\n"
@@ -160,7 +159,7 @@ with col_info:
         write_sigs = [s for s in signals if "write" in s.actions]
         read_sigs = [s for s in signals if "read" in s.actions]
 
-        st.markdown(f"**Active `write` signals ({len(write_sigs)})**")
+        st.caption(f"Active write signals ({len(write_sigs)})")
         if write_sigs:
             st.code(
                 "\n".join(f"{s.path}  # {s.dtype}" for s in write_sigs),
@@ -169,7 +168,7 @@ with col_info:
         else:
             st.caption("None configured (passive monitoring / internal inputs).")
 
-        st.markdown(f"**Active `read` signals ({len(read_sigs)})**")
+        st.caption(f"Active read signals ({len(read_sigs)})")
         if read_sigs:
             st.code(
                 "\n".join(f"{s.path}  # {s.dtype}" for s in read_sigs),
@@ -194,11 +193,10 @@ with col_info:
                         for s in supported_sigs
                     ]
                 )
-                st.dataframe(df, width="stretch", hide_index=True)
+                st.dataframe(df, height=220, width="stretch", hide_index=True)
             else:
                 st.caption("No supported scalar signals discovered.")
 
-st.divider()
 nav_back, _, nav_next = st.columns([1, 2, 1])
 if nav_back.button("← Back to Model & Demo", width="stretch"):
     st.switch_page("pages/upload.py")
@@ -228,8 +226,6 @@ if nav_next.button(
         st.error(str(exc))
         st.stop()
 
-    # If the user has not customized the auto-generated script yet, keep it synced
-    # with any updated `write` hooks or `cycles` from the edited manifest.
     if source_mode == "custom" and st.session_state.get(
         "sim_code"
     ) == st.session_state.get("sim_code_auto"):

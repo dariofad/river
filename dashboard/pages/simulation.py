@@ -15,7 +15,7 @@ from manifest_tools import (
     manifest_cycles,
     needs_repair,
     parse_manifest,
-    render_stepper,
+    render_page_header,
     repair_manifest,
 )
 from runner import SimulationRun, dry_run_script, launch_simulation
@@ -32,12 +32,9 @@ def _check_python_syntax(code: str) -> tuple[str | None, int | None]:
         return msg, line
 
 
-render_stepper(3)
-
-st.title("3. Setup Trajectory & Simulation")
-
 manifest_yaml = st.session_state.get("manifest_yaml", "")
 if not manifest_yaml:
+    render_page_header(3, "3. Trajectory & Simulation")
     st.warning("Configure a model manifest before setting up the simulation.")
     if st.button("← Go to Model & Demo", type="primary"):
         st.switch_page("pages/upload.py")
@@ -46,6 +43,7 @@ if not manifest_yaml:
 try:
     manifest = parse_manifest(manifest_yaml)
 except (ValueError, yaml.YAMLError) as exc:
+    render_page_header(3, "3. Trajectory & Simulation")
     st.error(f"The active manifest contains invalid YAML: {exc}")
     if st.button("← Back to Manifest to fix YAML", type="primary"):
         st.switch_page("pages/manifest.py")
@@ -56,9 +54,11 @@ demo_id = st.session_state.get("demo_id")
 active_demo = DEMOS_BY_ID.get(demo_id) if demo_id else None
 cycles = manifest_cycles(manifest)
 
-st.caption(
+render_page_header(
+    3,
+    "3. Trajectory & Simulation",
     f"Active experiment: **{st.session_state.get('experiment_label', 'Simulation')}** "
-    f"· Cycles: `{cycles}`"
+    f"· Cycles: `{cycles}`",
 )
 
 if not st.session_state.get("sim_code"):
@@ -79,112 +79,77 @@ if active_demo is not None:
     template_options["demo_default"] = f"Demo default ({active_demo.make_cmd})"
 template_options.update(CUSTOM_MODES)
 
-bar_host, bar_tmpl, bar_load, bar_fmt, bar_chk = st.columns(
-    [2, 2, 1, 1, 1], vertical_alignment="bottom"
-)
-server_host = (
-    bar_host.text_input(
-        "River server host",
-        value=default_host,
-        help="Hostname or IP address where the River Go server is listening.",
-    ).strip()
-    or "127.0.0.1"
-)
-st.session_state["server_host"] = server_host
+with st.container(border=True):
+    bar_host, bar_tmpl, bar_load, bar_fmt, bar_chk = st.columns(
+        [2, 2, 1, 1, 1], vertical_alignment="bottom"
+    )
+    server_host = (
+        bar_host.text_input(
+            "River server host",
+            value=default_host,
+            help="Hostname or IP address where the River Go server is listening.",
+        ).strip()
+        or "127.0.0.1"
+    )
+    st.session_state["server_host"] = server_host
 
-selected_template = bar_tmpl.selectbox(
-    "Starter script template",
-    options=list(template_options),
-    format_func=lambda key: template_options[key],
-    help=(
-        "Load a ready-to-run `river_api` template generated from the current manifest."
-    ),
-)
+    selected_template = bar_tmpl.selectbox(
+        "Starter script template",
+        options=list(template_options),
+        format_func=lambda key: template_options[key],
+        help="Load a ready-to-run `river_api` template from the current manifest.",
+    )
 
-if bar_load.button("Load template", width="stretch"):
-    if selected_template == "demo_default" and active_demo is not None:
-        new_code = active_demo.script
-    else:
-        st.session_state["custom_sim_mode"] = selected_template
-        new_code = build_custom_script(manifest, mode=selected_template)
-    st.session_state["sim_code"] = new_code
-    st.session_state["sim_code_auto"] = new_code
-    st.rerun()
-
-format_err: str | None = None
-if bar_fmt.button(
-    "Format code",
-    width="stretch",
-    help="Auto-format indentation and style with `ruff`.",
-):
-    try:
-        st.session_state["sim_code"] = format_python_code(
-            st.session_state.get("sim_code", "")
-        )
-    except RuntimeError as exc:
-        format_err = str(exc)
-    else:
+    if bar_load.button("Load template", width="stretch"):
+        if selected_template == "demo_default" and active_demo is not None:
+            new_code = active_demo.script
+        else:
+            st.session_state["custom_sim_mode"] = selected_template
+            new_code = build_custom_script(manifest, mode=selected_template)
+        st.session_state["sim_code"] = new_code
+        st.session_state["sim_code_auto"] = new_code
         st.rerun()
+
+    format_err: str | None = None
+    if bar_fmt.button(
+        "Format code",
+        width="stretch",
+        help="Auto-format indentation and style with `ruff`.",
+    ):
+        try:
+            st.session_state["sim_code"] = format_python_code(
+                st.session_state.get("sim_code", "")
+            )
+        except RuntimeError as exc:
+            format_err = str(exc)
+        else:
+            st.rerun()
+
+    check_requested = bar_chk.button(
+        "Preview",
+        width="stretch",
+        help="Validate trajectory/perturbations offline and preview input waveforms.",
+    )
 
 if format_err is not None:
     st.warning(format_err)
-
-check_requested = bar_chk.button(
-    "Preview",
-    width="stretch",
-    help="Validate trajectory/perturbations offline and preview input waveforms.",
-)
 
 _, initial_err_line = _check_python_syntax(st.session_state.get("sim_code", ""))
 
 col_code, col_ref = st.columns([3, 2])
 
-with col_code:
+with col_code, st.container(border=True):
+    st.markdown("**Python simulation script (`river_api`)**")
     sim_code = code_editor(
-        "Python simulation script (river_api)",
+        "",
         state_key="sim_code",
         language="python",
-        height=500,
+        height=460,
         error_line=initial_err_line,
     )
-
-syntax_error, _ = _check_python_syntax(sim_code)
-if syntax_error is not None:
-    col_code.error(f"Python syntax error — {syntax_error}")
-elif check_requested:
-    errs, warns, preview_traj, pert_cycles = dry_run_script(
-        sim_code, manifest_yaml, host=server_host
-    )
-    if errs:
-        col_code.error("Pre-flight errors:\n- " + "\n- ".join(errs))
-    else:
-        note = f" · perturbations at {len(pert_cycles)} cycle(s)" if pert_cycles else ""
-        col_code.success(
-            f"Pre-flight check passed ({len(preview_traj)} write signal(s) "
-            f"× {cycles} cycles{note})."
-        )
-        if preview_traj:
-            df_prev = pd.DataFrame({"time": range(cycles), **preview_traj})
-            fig = px.line(
-                df_prev,
-                x="time",
-                y=list(preview_traj),
-                height=260,
-                title="Input trajectory preview",
-                labels={"value": "Value", "variable": "Write signals"},
-            )
-            if pert_cycles:
-                for pt in (
-                    (pert_cycles[0], pert_cycles[-1])
-                    if len(pert_cycles) > 3
-                    else pert_cycles
-                ):
-                    fig.add_vline(
-                        x=pt, line_dash="dash", line_color="#ff4b4b", opacity=0.6
-                    )
-            col_code.plotly_chart(fig, width="stretch")
-    if warns:
-        col_code.warning("\n".join(warns))
+    syntax_error, _ = _check_python_syntax(sim_code)
+    if syntax_error is not None:
+        st.error(f"Python syntax error — {syntax_error}")
 
 signals = extract_signals(manifest)
 supported_signals = sorted(
@@ -192,20 +157,9 @@ supported_signals = sorted(
     key=lambda s: (0 if s.actions else 1, s.path),
 )
 
-with col_ref:
-    st.subheader("Signals & API reference")
-    with st.expander("Pre-defined variables & `river_api` helpers", expanded=True):
-        st.markdown(
-            f"- `HOST`: target River server (`{server_host}`)\n"
-            f"- `CYCLES`: manifest `settings.cycles` (`{cycles}`)\n"
-            "- `MANIFEST_TEXT` / `MANIFEST`: active YAML string & parsed dict\n"
-            "- `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`: Redis connection settings\n"
-            "- Ports: `8080` Monitoring · `8081` Falsification · "
-            "`8082` State pert. · `8083` Signal pert.\n"
-            "- `ebpf_format(array, dtype)` · `get_time_array(CYCLES, step=1.0)`"
-        )
-
-    st.subheader(f"Available manifest signals ({len(supported_signals)})")
+with col_ref, st.container(border=True):
+    st.markdown("**Signals & API reference**")
+    st.caption(f"Available manifest signals ({len(supported_signals)})")
     if supported_signals:
         sig_df = pd.DataFrame(
             [
@@ -218,11 +172,73 @@ with col_ref:
                 for s in supported_signals
             ]
         )
-        st.dataframe(sig_df, height=300, width="stretch", hide_index=True)
+        st.dataframe(sig_df, height=275, width="stretch", hide_index=True)
     else:
         st.caption("No supported scalar signals found in the active manifest.")
 
-st.divider()
+    st.caption("Pre-defined variables & helpers")
+    st.code(
+        f"HOST = {server_host!r}   CYCLES = {cycles}\n"
+        "MANIFEST_TEXT, MANIFEST, REDIS_HOST, REDIS_PORT, REDIS_DB\n"
+        "Ports: 8080 monit | 8081 fals | 8082 state | 8083 signal\n"
+        "Helpers: RiverSession, ebpf_format(arr, dtype), get_time_array(n)",
+        language="text",
+    )
+
+if check_requested and syntax_error is None:
+    with st.container(border=True):
+        st.markdown("**Input trajectory preview**")
+        errs, warns, preview_traj, pert_cycles = dry_run_script(
+            sim_code, manifest_yaml, host=server_host
+        )
+        if errs:
+            st.error("Pre-flight errors:\n- " + "\n- ".join(errs))
+        else:
+            note = (
+                f" · perturbations at {len(pert_cycles)} cycle(s)"
+                if pert_cycles
+                else ""
+            )
+            st.success(
+                f"Pre-flight check passed ({len(preview_traj)} write signal(s) "
+                f"× {cycles} cycles{note})."
+            )
+            if preview_traj:
+                sig_names = list(preview_traj)
+                use_facets = len(sig_names) > 1
+                df_prev = pd.DataFrame({"time": range(cycles), **preview_traj})
+                fig = px.line(
+                    df_prev,
+                    x="time",
+                    y=sig_names,
+                    facet_row="variable" if use_facets else None,
+                    height=min(760, 210 * len(sig_names)) if use_facets else 240,
+                    labels={"value": "Value", "variable": "Write signals"},
+                )
+                if use_facets:
+                    fig.update_yaxes(matches=None)
+                    fig.for_each_annotation(
+                        lambda ann: ann.update(text=ann.text.split("=")[-1])
+                    )
+                fig.update_layout(
+                    xaxis_title="Loop cycle",
+                    showlegend=not use_facets,
+                    margin={"t": 20, "b": 35},
+                )
+                if pert_cycles:
+                    markers = (
+                        (pert_cycles[0], pert_cycles[-1])
+                        if len(pert_cycles) > 3
+                        else pert_cycles
+                    )
+                    for pt in markers:
+                        fig.add_vline(
+                            x=pt, line_dash="dash", line_color="#ff4b4b", opacity=0.6
+                        )
+                st.plotly_chart(fig, width="stretch")
+        if warns:
+            st.warning("\n".join(warns))
+
 nav_back, _, nav_run = st.columns([1, 2, 1])
 if nav_back.button("← Back to Manifest", width="stretch"):
     st.switch_page("pages/manifest.py")
