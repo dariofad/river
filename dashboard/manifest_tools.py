@@ -4,7 +4,7 @@ import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeIs
 
 import streamlit as st
 import yaml
@@ -23,6 +23,11 @@ STEP_PAGES = (
     (3, "3. Simulation", "pages/simulation.py"),
     (4, "4. Results", "pages/results.py"),
 )
+SCALAR_TYPES = set(
+    "bool int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64".split()
+)
+VALID_PHASES = {"entry", "return", "post_outputs", "custom"}
+SIGNAL_LIMIT = 16
 
 
 @dataclass(frozen=True)
@@ -211,6 +216,113 @@ def extract_signals(manifest: dict[str, Any]) -> list[SignalEntry]:
                 )
 
     return entries
+
+
+def _is_pos_int(val: Any) -> TypeIs[int]:
+    return isinstance(val, int) and not isinstance(val, bool) and val >= 1
+
+
+def validate_manifest_config(
+    manifest: dict[str, Any],
+) -> tuple[list[str], list[str]]:
+    """Checks manifest semantics against River's compiler rules."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if manifest.get("version") != 1:
+        errors.append("`version` must be 1.")
+    artifact = manifest.get("artifact")
+    if not isinstance(artifact, dict) or not str(artifact.get("binary", "")).strip():
+        errors.append("`artifact.binary` is required.")
+
+    settings = manifest.get("settings")
+    if not isinstance(settings, dict):
+        return [*errors, "`settings` mapping is required."], warnings
+
+    raw_c, raw_s = settings.get("cycles"), settings.get("sample_every")
+    if not _is_pos_int(raw_c):
+        errors.append("`settings.cycles` must be an integer >= 1.")
+    if not _is_pos_int(raw_s):
+        errors.append("`settings.sample_every` must be an integer >= 1.")
+    timer = settings.get("timer") if isinstance(settings.get("timer"), dict) else {}
+    t_model = str(timer.get("model", "")).strip()
+    t_hook = str(timer.get("hook", "")).strip()
+    if not t_model or not t_hook:
+        errors.append("`settings.timer.model` and `settings.timer.hook` are required.")
+
+    enabled_hooks: dict[str, set[str]] = {}
+    counts = {"read": 0, "write": 0}
+    for model in manifest.get("models") or []:
+        if not isinstance(model, dict) or not model.get("enabled", False):
+            continue
+        mname = str(model.get("name", "")).strip()
+        if not mname or mname in enabled_hooks:
+            errors.append(f"Invalid or duplicate enabled model `{mname}`.")
+            continue
+        raw_hooks = model.get("available_hooks") or []
+        avail = {str(h.get("id", "")).strip() for h in raw_hooks if isinstance(h, dict)}
+        avail.discard("")
+        enabled_hooks[mname] = avail
+        secs = (model.get(s) or [] for s in ("inputs", "outputs", "states"))
+        catalog = {
+            str(d.get("path", "")).strip(): d
+            for items in secs
+            for d in items
+            if isinstance(d, dict) and str(d.get("path", "")).strip()
+        }
+        for hook in model.get("hooks") or []:
+            if not isinstance(hook, dict):
+                continue
+            hid = str(hook.get("id", "")).strip()
+            phase, action = (
+                str(hook.get("phase", "")).strip(),
+                str(hook.get("action", "")).strip(),
+            )
+            off = hook.get("offset")
+            if hid not in avail:
+                errors.append(f"`{mname}` hook `{hid}` is not in `available_hooks`.")
+            if action not in counts:
+                errors.append(f"`{mname}` hook `{hid}` has invalid action `{action}`.")
+            if phase not in VALID_PHASES:
+                errors.append(f"`{mname}` hook `{hid}` has invalid phase `{phase}`.")
+            elif phase == "post_outputs" and hid != "step":
+                errors.append("`post_outputs` is only valid on `step`.")
+            elif phase == "custom" and not (
+                isinstance(off, int) and not isinstance(off, bool) and off >= 0
+            ):
+                errors.append(f"`{mname}` custom hook `{hid}` requires `offset`.")
+            elif phase != "custom" and off is not None:
+                errors.append("`offset` is only allowed when `phase: custom`.")
+            data_list = hook.get("data")
+            if not isinstance(data_list, list) or not data_list:
+                errors.append(f"`{mname}` {action} hook `{hid}` has empty `data`.")
+                continue
+            for raw_p in data_list:
+                path = str(raw_p).strip()
+                datum = catalog.get(path)
+                if datum is None:
+                    errors.append(f"Hook `{hid}` references unknown signal `{path}`.")
+                elif not (bool(datum.get("supported", True)) or "address" in datum):
+                    errors.append(f"Signal `{path}` is unsupported.")
+                elif str(datum.get("type", "")) not in SCALAR_TYPES:
+                    errors.append(f"Signal `{path}` has unsupported type.")
+                elif action in counts:
+                    counts[action] += 1
+
+    if not enabled_hooks:
+        errors.append("At least one model must have `enabled: true`.")
+    elif (
+        t_model
+        and t_hook
+        and (t_model not in enabled_hooks or t_hook not in enabled_hooks[t_model])
+    ):
+        errors.append(f"Timer `{t_model}.{t_hook}` is not an enabled available hook.")
+    if max(counts.values()) > SIGNAL_LIMIT:
+        errors.append(f"At most {SIGNAL_LIMIT} read and {SIGNAL_LIMIT} write signals.")
+    if not errors and counts["read"] == 0:
+        warnings.append("No `action: read` hooks configured — no trace recorded.")
+    if not errors and _is_pos_int(raw_c) and _is_pos_int(raw_s) and raw_s > raw_c:
+        warnings.append(f"`sample_every` ({raw_s}) exceeds `cycles` ({raw_c}).")
+    return errors, warnings
 
 
 def render_stepper(current_step: int) -> None:

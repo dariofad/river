@@ -16,6 +16,7 @@ from manifest_tools import (
     parse_manifest,
     render_stepper,
     repair_manifest,
+    validate_manifest_config,
 )
 from templates import DEMO_MANIFESTS, DEMOS_BY_ID, build_custom_script
 
@@ -118,6 +119,10 @@ with col_editor:
     )
 
 parsed_manifest, parse_error, _ = _validate_manifest(manifest_text)
+semantic_errors: list[str] = []
+semantic_warnings: list[str] = []
+if parsed_manifest is not None:
+    semantic_errors, semantic_warnings = validate_manifest_config(parsed_manifest)
 
 if parse_error is not None:
     col_editor.error(f"YAML syntax error — {parse_error}")
@@ -127,6 +132,10 @@ with col_info:
     if parse_error is not None or parsed_manifest is None:
         st.error(f"YAML validation error: {parse_error}")
     else:
+        if semantic_errors:
+            st.error("Manifest issues:\n- " + "\n- ".join(semantic_errors))
+        if semantic_warnings:
+            st.warning("\n".join(semantic_warnings))
         settings = parsed_manifest.get("settings", {})
         cycles = manifest_cycles(parsed_manifest)
         sample_every = (
@@ -197,7 +206,7 @@ if nav_back.button("← Back to Model & Demo", width="stretch"):
 if nav_next.button(
     "Continue to Simulation →",
     type="primary",
-    disabled=parsed_manifest is None,
+    disabled=parsed_manifest is None or bool(semantic_errors),
     width="stretch",
 ):
     if parsed_manifest is None:
