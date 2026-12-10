@@ -9,8 +9,8 @@ SIGN = sign
 STATE = state
 WIDTH = 5
 
-.PHONY: monit fals sign state
-ONESHELL: monit fals sign state
+.PHONY: monit fals sign state narma narma-plots
+ONESHELL: monit fals sign state narma narma-plots
 .DEFAULT_GOAL := list
 
 list:
@@ -38,7 +38,8 @@ list:
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=2 c=1"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=3 c=3"
 	@printf "make %$(WIDTH)s %s\t%s\n" "$(STATE)" "m=5 c=3"
-	@echo 'NARMA-L2 SHOWCASE: make narma SCENARIO=<baseline|offline|online-signal|attack-nn-bias|attack-actuator|attack-memory|defense-enforce>'
+	@echo 'NARMA-L2 SHOWCASE: make narma SCENARIO=<baseline|offline|online-signal|attack-nn-bias|attack-actuator|attack-memory|defense-enforce|all>'
+	@echo 'NARMA-L2 PLOTS:    make narma-plots'
 
 clean_cache:
 	@ echo "Cleaning the KeyValue cache..."
@@ -63,5 +64,9 @@ state: clean_cache
 	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_state.py $(HOST) $(m) $(c)
 
 SCENARIO ?= defense-enforce
+PLOT ?=
 narma: clean_cache
-	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_narma_showcase.py $(HOST) $(SCENARIO)
+	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_narma_showcase.py $(HOST) $(SCENARIO) $(PLOT)
+
+narma-plots: clean_cache
+	@ MODELS_DIR="$(MODELS_DIR)" uv run demo_narma_showcase.py $(HOST) all --plot
