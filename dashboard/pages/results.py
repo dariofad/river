@@ -34,7 +34,7 @@ else:
     )
 
     with st.container(border=True):
-        act_sim, act_man, act_rerun, act_dl_py, act_dl_yaml = st.columns(5)
+        act_man, act_sim, act_rerun, act_dl_py, act_dl_yaml = st.columns(5)
         if act_man.button("← Edit Manifest", width="stretch"):
             st.switch_page("pages/manifest.py")
         if act_sim.button("← Edit Simulation", width="stretch"):
