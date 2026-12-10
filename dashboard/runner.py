@@ -7,8 +7,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import msgpack
@@ -285,6 +287,31 @@ def _format_user_traceback(exc: BaseException) -> str:
     return "\n".join(lines)
 
 
+def _script_env(
+    manifest_text: str,
+    host: str,
+    r_host: str = REDIS_HOST,
+    r_port: int = REDIS_PORT,
+    r_db: int = REDIS_DB,
+) -> tuple[dict[str, Any], int, dict[str, Any]]:
+    raw_m = yaml.safe_load(manifest_text)
+    manifest = raw_m if isinstance(raw_m, dict) else {}
+    st_cfg = manifest.get("settings")
+    cycles = int(st_cfg.get("cycles", 100)) if isinstance(st_cfg, dict) else 100
+    env = dict(
+        __name__="__main__",
+        __file__="simulation_script.py",
+        HOST=host,
+        REDIS_HOST=r_host,
+        REDIS_PORT=r_port,
+        REDIS_DB=r_db,
+        MANIFEST_TEXT=manifest_text,
+        MANIFEST=manifest,
+        CYCLES=cycles,
+    )
+    return manifest, cycles, env
+
+
 def _worker_main(payload_file: str) -> int:
     if str(CLIENT_DIR) not in sys.path:
         sys.path.insert(0, str(CLIENT_DIR))
@@ -337,28 +364,9 @@ def _worker_main(payload_file: str) -> int:
             return response
 
     river_api.RiverSession = TrackedRiverSession  # type: ignore[misc]
-
-    parsed_manifest = yaml.safe_load(manifest_text)
-    if not isinstance(parsed_manifest, dict):
-        parsed_manifest = {}
-    settings = parsed_manifest.get("settings")
-    cycles = (
-        int(settings.get("cycles", 100))
-        if isinstance(settings, dict) and "cycles" in settings
-        else 100
+    _, _, script_globals = _script_env(
+        manifest_text, host, redis_host, redis_port, redis_db
     )
-
-    script_globals: dict[str, Any] = {
-        "__name__": "__main__",
-        "__file__": "simulation_script.py",
-        "HOST": host,
-        "REDIS_HOST": redis_host,
-        "REDIS_PORT": redis_port,
-        "REDIS_DB": redis_db,
-        "MANIFEST_TEXT": manifest_text,
-        "MANIFEST": parsed_manifest,
-        "CYCLES": cycles,
-    }
 
     try:
         compiled = compile(script, "simulation_script.py", "exec")
@@ -372,5 +380,156 @@ def _worker_main(payload_file: str) -> int:
     return 0
 
 
+def _valid_cycle(val: Any, cycles: int) -> bool:
+    return isinstance(val, int) and not isinstance(val, bool) and 0 <= val < cycles
+
+
+def dry_run_script(
+    script: str, manifest_text: str, host: str = "127.0.0.1"
+) -> tuple[list[str], list[str], dict[str, list[float]], list[int]]:
+    """Validates a `river_api` script in a 2.5s subprocess without sockets or Redis."""
+    cmd = [sys.executable, "-u", str(Path(__file__).resolve()), "--dry"]
+    packed = cast(bytes, msgpack.packb((script, manifest_text, host)))
+    try:
+        res = subprocess.run(
+            cmd, input=packed, capture_output=True, check=False, timeout=2.5
+        )
+    except subprocess.TimeoutExpired:
+        return ["Dry-run timed out (>2.5s)."], [], {}, []
+    if res.returncode != 0 or not res.stdout:
+        return ["Dry-run failed unexpectedly."], [], {}, []
+    out = tuple(msgpack.unpackb(res.stdout, raw=False))
+    return cast(tuple[list[str], list[str], dict[str, list[float]], list[int]], out)
+
+
+def _dry_run_worker() -> int:
+    if str(CLIENT_DIR) not in sys.path:
+        sys.path.insert(0, str(CLIENT_DIR))
+    import river_api
+    from manifest_tools import SCALAR_TYPES, extract_signals
+
+    script, m_text, host = msgpack.unpackb(sys.stdin.buffer.read(), raw=False)
+    out_buf, sys.stdout = sys.stdout.buffer, sys.stderr
+    manifest, cycles, ctx = _script_env(m_text, host)
+    sigs = [
+        s for s in extract_signals(manifest) if s.supported and s.dtype in SCALAR_TYPES
+    ]
+    write_map = {s.path: s.name for s in sigs if "write" in s.actions}
+    catalog_set = {s.path for s in sigs}
+    read_names = [s.name for s in sigs if "read" in s.actions]
+    errors, warnings, preview, pert_cycles, sessions = [], [], {}, set(), 0
+    rmap = {
+        STATUS_KEY: msgpack.packb({"status": "completed"}),
+        SIGNALS_KEY: msgpack.packb(read_names),
+    }
+
+    class _DrySession(river_api.RiverSession):
+        def connect(self) -> None:
+            nonlocal sessions
+            sessions, self._init = sessions + 1, True
+            if self.port not in {8080, 8081, 8082, 8083}:
+                errors.append(f"Invalid port `{self.port}` (expected 8080–8083).")
+
+        def close(self) -> None:
+            pass
+
+        def send_payload(self, data: dict | list) -> None:
+            if getattr(self, "_init", True):
+                self._init = False
+                traj = data.get("trajectory") if isinstance(data, dict) else None
+                if not isinstance(traj, dict):
+                    errors.append("First payload must provide a `trajectory` dict.")
+                    return
+                matched = set()
+                for path, name in write_map.items():
+                    key = path if path in traj else name if name in traj else None
+                    if key is None:
+                        errors.append(f"Missing `trajectory` for `{path}`.")
+                        continue
+                    matched.add(key)
+                    seq = traj[key]
+                    if not isinstance(seq, list | tuple) or len(seq) != cycles:
+                        errors.append(f"`{key}` must be a list of length {cycles}.")
+                    else:
+                        preview[name] = [float(v) for v in seq]
+                for k in set(traj) - matched:
+                    warnings.append(f"`{k}` has no `action: write` hook.")
+            elif self.port == 8082:
+                if not isinstance(data, list) or not data:
+                    errors.append("Port 8082 expects a non-empty perturbation list.")
+                    return
+                for rec in data:
+                    if not isinstance(rec, dict):
+                        errors.append("Each state perturbation must be a dict.")
+                        continue
+                    t_val = rec.get("TIME", rec.get("time"))
+                    if _valid_cycle(t_val, cycles):
+                        pert_cycles.add(int(t_val))
+                    else:
+                        errors.append(f"Perturbation `TIME={t_val!r}` out of range.")
+                    pn = str(rec.get("NAME", rec.get("name", ""))).strip()
+                    if pn and pn not in catalog_set:
+                        errors.append(f"Perturbation `{pn}` not in catalog.")
+                    elif not pn and rec.get("ADDR") is None:
+                        errors.append("State perturbation requires `NAME` or `ADDR`.")
+            elif self.port == 8083:
+                times = data.get("time") if isinstance(data, dict) else None
+                if (
+                    not isinstance(data, dict)
+                    or not isinstance(times, list)
+                    or not times
+                ):
+                    errors.append("Port 8083 requires a non-empty `time` list.")
+                    return
+                for t_val in times:
+                    if not _valid_cycle(t_val, cycles):
+                        errors.append(f"Perturbation `time` `{t_val!r}` out of range.")
+                        break
+                    pert_cycles.add(int(t_val))
+                valid_w = set(write_map) | set(write_map.values())
+                for k, vals in data.items():
+                    if k != "time" and k not in valid_w:
+                        errors.append(f"`{k}` is not an active `write` signal.")
+                    elif k != "time" and (
+                        not isinstance(vals, list) or len(vals) != len(times)
+                    ):
+                        errors.append(f"`{k}` length must match `time`.")
+            else:
+                errors.append(f"Port {self.port} does not accept perturbations.")
+
+        def receive_response(self, expected_status: Any = None) -> dict[str, Any]:
+            st_v = (
+                expected_status[0]
+                if isinstance(expected_status, tuple)
+                else (expected_status or "completed")
+            )
+            return {
+                "status": st_v,
+                "message": "ok",
+                "OUT_SIGNALS": [{"NAME": n, "VALUES": [0.0]} for n in read_names],
+            }
+
+    fake_r = SimpleNamespace(get=rmap.get, zrange=lambda *_: [], close=lambda: None)
+    river_api.RiverSession = _DrySession  # type: ignore[misc]
+    setattr(redis, "Redis", lambda *_a, **_kw: fake_r)
+    time.sleep = lambda _s: None  # type: ignore[assignment]
+    try:
+        exec(compile(script, "simulation_script.py", "exec"), ctx)
+    except Exception as exc:
+        uf = [
+            f.lineno
+            for f in traceback.extract_tb(exc.__traceback__)
+            if f.filename == "simulation_script.py"
+        ]
+        errors.append(f"{f'Line {uf[-1]}: ' if uf else ''}{type(exc).__name__}: {exc}")
+    if not errors and sessions == 0:
+        warnings.append("Script did not open a `RiverSession`.")
+    out_buf.write(
+        cast(bytes, msgpack.packb((errors, warnings, preview, sorted(pert_cycles))))
+    )
+    out_buf.flush()
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(_worker_main(sys.argv[1]))
+    sys.exit(_dry_run_worker() if sys.argv[1] == "--dry" else _worker_main(sys.argv[1]))

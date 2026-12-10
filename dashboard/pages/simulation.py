@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pandas as pd
+import plotly.express as px
 import streamlit as st
 import yaml
 from code_editor import code_editor, format_python_code
@@ -17,7 +18,7 @@ from manifest_tools import (
     render_stepper,
     repair_manifest,
 )
-from runner import SimulationRun, launch_simulation
+from runner import SimulationRun, dry_run_script, launch_simulation
 from templates import CUSTOM_MODES, DEMOS_BY_ID, build_custom_script
 
 
@@ -78,8 +79,8 @@ if active_demo is not None:
     template_options["demo_default"] = f"Demo default ({active_demo.make_cmd})"
 template_options.update(CUSTOM_MODES)
 
-bar_host, bar_tmpl, bar_load, bar_fmt = st.columns(
-    [2, 2, 1, 1], vertical_alignment="bottom"
+bar_host, bar_tmpl, bar_load, bar_fmt, bar_chk = st.columns(
+    [2, 2, 1, 1, 1], vertical_alignment="bottom"
 )
 server_host = (
     bar_host.text_input(
@@ -128,6 +129,12 @@ if bar_fmt.button(
 if format_err is not None:
     st.warning(format_err)
 
+check_requested = bar_chk.button(
+    "Preview",
+    width="stretch",
+    help="Validate trajectory/perturbations offline and preview input waveforms.",
+)
+
 _, initial_err_line = _check_python_syntax(st.session_state.get("sim_code", ""))
 
 col_code, col_ref = st.columns([3, 2])
@@ -144,6 +151,40 @@ with col_code:
 syntax_error, _ = _check_python_syntax(sim_code)
 if syntax_error is not None:
     col_code.error(f"Python syntax error — {syntax_error}")
+elif check_requested:
+    errs, warns, preview_traj, pert_cycles = dry_run_script(
+        sim_code, manifest_yaml, host=server_host
+    )
+    if errs:
+        col_code.error("Pre-flight errors:\n- " + "\n- ".join(errs))
+    else:
+        note = f" · perturbations at {len(pert_cycles)} cycle(s)" if pert_cycles else ""
+        col_code.success(
+            f"Pre-flight check passed ({len(preview_traj)} write signal(s) "
+            f"× {cycles} cycles{note})."
+        )
+        if preview_traj:
+            df_prev = pd.DataFrame({"time": range(cycles), **preview_traj})
+            fig = px.line(
+                df_prev,
+                x="time",
+                y=list(preview_traj),
+                height=260,
+                title="Input trajectory preview",
+                labels={"value": "Value", "variable": "Write signals"},
+            )
+            if pert_cycles:
+                for pt in (
+                    (pert_cycles[0], pert_cycles[-1])
+                    if len(pert_cycles) > 3
+                    else pert_cycles
+                ):
+                    fig.add_vline(
+                        x=pt, line_dash="dash", line_color="#ff4b4b", opacity=0.6
+                    )
+            col_code.plotly_chart(fig, width="stretch")
+    if warns:
+        col_code.warning("\n".join(warns))
 
 signals = extract_signals(manifest)
 supported_signals = sorted(
