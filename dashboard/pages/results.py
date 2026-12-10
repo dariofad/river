@@ -129,18 +129,45 @@ def live_results() -> None:
 
     signal_columns = [column for column in dataframe.columns if column != "time"]
     sample_count = len(dataframe)
-    figure = px.line(
-        dataframe,
-        x="time",
-        y=signal_columns,
-        title=(
-            f"Time series ({len(signal_columns)} signals, "
-            f"{sample_count} samples received)"
-        ),
-        labels={"value": "Signal value", "variable": "Signals"},
+    if st.session_state.get("_known_signal_cols") != tuple(signal_columns):
+        st.session_state["_known_signal_cols"] = tuple(signal_columns)
+        st.session_state["_visible_signals"] = list(signal_columns)
+
+    flt_col, sub_col = st.columns([4, 1], vertical_alignment="bottom")
+    visible_signals = flt_col.multiselect(
+        "Visible signals",
+        options=signal_columns,
+        key="_visible_signals",
     )
-    figure.update_layout(xaxis_title="Loop cycle", uirevision="constant")
-    st.plotly_chart(figure, width="stretch", key="live-results")
+    separate_subplots = sub_col.toggle(
+        "Separate subplots",
+        key="_separate_subplots",
+        disabled=len(visible_signals) <= 1,
+    )
+
+    if visible_signals:
+        use_facets = separate_subplots and len(visible_signals) > 1
+        figure = px.line(
+            dataframe,
+            x="time",
+            y=visible_signals,
+            facet_row="variable" if use_facets else None,
+            height=min(900, 210 * len(visible_signals)) if use_facets else 420,
+            title=(
+                f"Time series ({len(visible_signals)}/{len(signal_columns)} signals, "
+                f"{sample_count} samples received)"
+            ),
+            labels={"value": "Signal value", "variable": "Signals"},
+        )
+        if use_facets:
+            figure.update_yaxes(matches=None)
+            figure.for_each_annotation(
+                lambda ann: ann.update(text=ann.text.split("=")[-1])
+            )
+        figure.update_layout(xaxis_title="Loop cycle", uirevision="constant")
+        st.plotly_chart(figure, width="stretch", key="live-results")
+    else:
+        st.info("Select at least one signal to display the chart.")
 
     st.subheader("Latest data")
     st.dataframe(dataframe, width="stretch", hide_index=True)
