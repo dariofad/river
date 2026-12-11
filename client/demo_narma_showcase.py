@@ -31,6 +31,14 @@ import msgpack
 import numpy as np
 import redis
 from active_manifest import manifest_cycles, read_manifest_text
+from plots.plotnarma import (
+    SCENARIOS,
+    evaluate_nnreq_stl,
+    render_from_csv_dir,
+    sanitize_final_ref_jump,
+    save_plot,
+    save_trace_csv,
+)
 from river_api import RiverSession, ebpf_format
 
 REF_PATH = "narmamaglev_v1.narmamaglev_v1_U.Ref"
@@ -41,16 +49,6 @@ VEL_STATE_PATH = "narmamaglev_v1.narmamaglev_v1_X.Velocity_CSTATE"
 
 NOMINAL_B2 = 0.90790507647934138
 NOMINAL_MAX_I = 4.0
-
-SCENARIOS = (
-    "baseline",
-    "offline",
-    "online-signal",
-    "attack-nn-bias",
-    "attack-actuator",
-    "attack-memory",
-    "defense-enforce",
-)
 
 
 def make_redis_client(host: str) -> redis.Redis:
@@ -103,64 +101,6 @@ def read_redis_trace(
     return names, t_arr, signals
 
 
-def evaluate_nnreq_stl(
-    times: np.ndarray,
-    ref: np.ndarray,
-    pos: np.ndarray,
-    alpha: float = 0.005,
-    beta: float = 0.03,
-    ts: float = 0.001,
-    reach_s: float = 1.6,
-    hold_s: float = 0.3,
-) -> dict[str, float | int | bool]:
-    """Evaluates compliance over the collected discrete trace.
-
-    Checks: alw_[1.0, T - reach_s - hold_s] (
-        (not close_ref) => ev_[0, reach_s] alw_[0, hold_s] close_ref
-    ) where close_ref(t) := |Pos(t) - Ref(t)| < alpha + beta * |Ref(t)|.
-    """
-    n = len(times)
-    if n == 0:
-        return {"satisfied": False, "violations": 0, "max_err_settled": float("nan")}
-
-    tol = alpha + beta * np.abs(ref)
-    err = np.abs(pos - ref)
-    close = err < tol
-
-    hold_steps = int(round(hold_s / ts))
-    reach_steps = int(round(reach_s / ts))
-    start_idx = int(round(1.0 / ts))
-    end_idx = max(start_idx, n - reach_steps - hold_steps)
-
-    prefix_bad = np.concatenate(([0], np.cumsum((~close).astype(np.int64))))
-    hold_ok = np.zeros(n, dtype=bool)
-    if n > hold_steps:
-        bad_in_hold = prefix_bad[hold_steps + 1 :] - prefix_bad[: n - hold_steps]
-        hold_ok[: n - hold_steps] = bad_in_hold == 0
-
-    violations = 0
-    first_violation_s = -1.0
-    for idx in range(start_idx, end_idx):
-        if close[idx]:
-            continue
-        window = hold_ok[idx : min(n, idx + reach_steps + 1)]
-        if not np.any(window):
-            violations += 1
-            if first_violation_s < 0:
-                first_violation_s = float(times[idx]) * ts
-
-    settled_mask = ((times % 2000) >= 1600) & ((times % 2000) < 1980)
-    max_settled_err = float(np.max(err[settled_mask])) if np.any(settled_mask) else 0.0
-    return {
-        "satisfied": violations == 0,
-        "violations": violations,
-        "first_violation_s": first_violation_s,
-        "max_err_settled": max_settled_err,
-        "max_pos": float(np.max(pos)),
-        "min_pos": float(np.min(pos)),
-    }
-
-
 def build_ref_delta(cycles: int, scenario: str = "baseline") -> np.ndarray:
     """Builds the Ref delta trajectory without the final wraparound jump.
 
@@ -179,214 +119,6 @@ def build_ref_delta(cycles: int, scenario: str = "baseline") -> np.ndarray:
     elif cycles > 4000:
         delta[4000:] = 1.0
     return delta
-
-
-def save_plot(
-    scenario: str,
-    times: np.ndarray,
-    signals: dict[str, np.ndarray],
-    output_path: Path,
-) -> None:
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.axes import Axes
-
-    _ = scenario
-    t_s = times.astype(np.float64) * 0.001
-    ref = signals["Ref"].copy()
-    if (
-        len(ref) >= 3
-        and np.isclose(ref[-2], ref[-3])
-        and not np.isclose(ref[-1], ref[-2])
-    ):
-        ref[-1] = ref[-2]
-    pos = signals["Pos"]
-    tol = 0.005 + 0.03 * np.abs(ref)
-
-    has_params = (
-        "NARMAL2Controller_B2" in signals or "NARMAL2Controller_max_i" in signals
-    )
-    nrows = 3 if has_params else 2
-
-    rc_overrides = {
-        "font.size": 15,
-        "axes.labelsize": 17,
-        "xtick.labelsize": 15,
-        "ytick.labelsize": 15,
-        "legend.fontsize": 13,
-    }
-    legend_kw = {
-        "framealpha": 0.9,
-        "handlelength": 1.5,
-        "handletextpad": 0.45,
-        "borderpad": 0.3,
-        "labelspacing": 0.25,
-    }
-
-    with plt.rc_context(rc_overrides):
-        fig, axes = plt.subplots(
-            nrows,
-            1,
-            figsize=(7.4, 2.4 * nrows),
-            sharex=True,
-        )
-        right_axes: list[Axes] = []
-
-        # Panel 1: Position tracking [m]
-        ax0 = axes[0]
-        ax0.plot(t_s, ref, "--", label="Ref (input)", color="#222222", linewidth=2.0)
-        ax0.fill_between(
-            t_s,
-            ref - tol,
-            ref + tol,
-            color="#2ca02c",
-            alpha=0.18,
-            label="STL tolerance region",
-        )
-        ax0.plot(t_s, pos, label="Pos (output)", color="#1f77b4", linewidth=2.2)
-        ax0.set_ylabel("Position [m]")
-        ax0.legend(loc="best", **legend_kw)
-        ax0.grid(True, alpha=0.3)
-
-        # Panel 2: Internal states with dual Y-axes ([m/s] left, [-] right)
-        ax1 = axes[1]
-        vel_color = "#d62728"
-        vel_label_color = "#b71c1c"
-        delay_color = "#9467bd"
-        delay_label_color = "#6a3d9a"
-
-        has_vel = "Velocity_CSTATE" in signals
-        has_delay = "UnitDelay4_DSTATE" in signals
-
-        if has_vel:
-            ax1.plot(
-                t_s,
-                signals["Velocity_CSTATE"],
-                label="Velocity_CSTATE (_X)",
-                color=vel_color,
-                linewidth=1.8,
-            )
-            ax1.set_ylabel(
-                "Velocity [m/s]",
-                color=vel_label_color if has_delay else "black",
-            )
-            if has_delay:
-                ax1.tick_params(axis="y", colors=vel_label_color)
-
-        ax1.grid(True, alpha=0.3)
-
-        if has_vel and has_delay:
-            ax1_r = ax1.twinx()
-            right_axes.append(ax1_r)
-            delay_vals = signals["UnitDelay4_DSTATE"]
-            ax1_r.plot(
-                t_s,
-                delay_vals,
-                label="UnitDelay4_DSTATE (_DW)",
-                color=delay_color,
-                linewidth=1.7,
-            )
-            ax1_r.set_ylabel("Delay state [-]", color=delay_label_color)
-            ax1_r.tick_params(axis="y", colors=delay_label_color)
-            d_min, d_max = float(np.min(delay_vals)), float(np.max(delay_vals))
-            d_span = max(d_max - d_min, 1.0)
-            ax1_r.set_ylim(d_min - 0.15 * d_span, d_max + 0.58 * d_span)
-            if d_min >= -1.1 and d_max <= 1.1:
-                ax1_r.set_yticks([-1, 0, 1])
-
-            h1, l1 = ax1.get_legend_handles_labels()
-            h2, l2 = ax1_r.get_legend_handles_labels()
-            ax1_r.legend(h1 + h2, l1 + l2, loc="upper right", **legend_kw)
-        elif has_delay:
-            ax1.plot(
-                t_s,
-                signals["UnitDelay4_DSTATE"],
-                label="UnitDelay4_DSTATE (_DW)",
-                color=delay_color,
-                linewidth=1.7,
-            )
-            ax1.set_ylabel("Delay state [-]")
-            ax1.legend(loc="upper right", **legend_kw)
-        elif has_vel:
-            ax1.legend(loc="upper right", **legend_kw)
-
-        # Panel 3: Controller parameters with dual Y-axes ([-] left, [A] right)
-        if has_params:
-            ax2 = axes[2]
-            b2_color = "#ff7f0e"
-            b2_label_color = "#c65102"
-            maxi_color = "#17becf"
-            maxi_label_color = "#0b7d8c"
-
-            has_b2 = "NARMAL2Controller_B2" in signals
-            has_maxi = "NARMAL2Controller_max_i" in signals
-
-            if has_b2:
-                b2_vals = signals["NARMAL2Controller_B2"]
-                ax2.plot(
-                    t_s,
-                    b2_vals,
-                    label="NARMAL2Controller_B2 (_P)",
-                    color=b2_color,
-                    linewidth=2.0,
-                )
-                ax2.set_ylabel(
-                    "NN bias [-]",
-                    color=b2_label_color if has_maxi else "black",
-                )
-                if has_maxi:
-                    ax2.tick_params(axis="y", colors=b2_label_color)
-                b2_min = min(0.40, float(np.min(b2_vals)) - 0.08)
-                b2_max = max(1.42, float(np.max(b2_vals)) + 0.50)
-                ax2.set_ylim(b2_min, b2_max)
-
-            ax2.grid(True, alpha=0.3)
-
-            if has_b2 and has_maxi:
-                ax2_r = ax2.twinx()
-                right_axes.append(ax2_r)
-                maxi_vals = signals["NARMAL2Controller_max_i"]
-                ax2_r.plot(
-                    t_s,
-                    maxi_vals,
-                    label="NARMAL2Controller_max_i (_P)",
-                    color=maxi_color,
-                    linewidth=2.0,
-                )
-                ax2_r.set_ylabel("Max current [A]", color=maxi_label_color)
-                ax2_r.tick_params(axis="y", colors=maxi_label_color)
-                mi_min = min(1.30, float(np.min(maxi_vals)) - 0.35)
-                mi_max = max(5.90, float(np.max(maxi_vals)) + 1.90)
-                ax2_r.set_ylim(mi_min, mi_max)
-
-                h1, l1 = ax2.get_legend_handles_labels()
-                h2, l2 = ax2_r.get_legend_handles_labels()
-                ax2_r.legend(h1 + h2, l1 + l2, loc="upper right", **legend_kw)
-            elif has_maxi:
-                ax2.plot(
-                    t_s,
-                    signals["NARMAL2Controller_max_i"],
-                    label="NARMAL2Controller_max_i (_P)",
-                    color=maxi_color,
-                    linewidth=2.0,
-                )
-                ax2.set_ylabel("Max current [A]")
-                ax2.legend(loc="best", **legend_kw)
-            elif has_b2:
-                ax2.legend(loc="best", **legend_kw)
-
-        axes[-1].set_xlabel("Time [s]")
-        axes[-1].set_xlim(float(t_s[0]) - 0.05, float(t_s[-1]) + 0.05)
-        fig.align_ylabels(axes)
-        if len(right_axes) > 1:
-            fig.align_ylabels(right_axes)
-        fig.tight_layout()
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches="tight")
-        plt.close(fig)
-    print(f"[+] Saved plot to {output_path}")
 
 
 def run_monitoring_scenario(host: str, scenario: str) -> None:
@@ -579,6 +311,8 @@ def execute_scenario(
     scenario: str,
     redis_client: redis.Redis,
     plot: bool,
+    save_csv: bool,
+    plots_dir: Path,
 ) -> None:
     print(f"[*] Running NARMA-L2 showcase scenario: {scenario}")
     if scenario in {"baseline", "offline"}:
@@ -592,13 +326,7 @@ def execute_scenario(
 
     names, times, signals = read_redis_trace(redis_client)
     if len(times) > 0 and "Ref" in signals and "Pos" in signals:
-        ref_eval = signals["Ref"].copy()
-        if (
-            len(ref_eval) >= 3
-            and np.isclose(ref_eval[-2], ref_eval[-3])
-            and not np.isclose(ref_eval[-1], ref_eval[-2])
-        ):
-            ref_eval[-1] = ref_eval[-2]
+        ref_eval = sanitize_final_ref_jump(signals["Ref"])
         summary = evaluate_nnreq_stl(times, ref_eval, signals["Pos"])
         print(
             f"[STL NNreq] satisfied={summary['satisfied']} | "
@@ -607,38 +335,83 @@ def execute_scenario(
             f"max_settled_err={summary['max_err_settled']:.4f} | "
             f"pos_range=[{summary['min_pos']:.3f}, {summary['max_pos']:.3f}]"
         )
+        if save_csv:
+            csv_path = plots_dir / f"narma_{scenario}.csv"
+            save_trace_csv(times, names, signals, csv_path)
         if plot:
-            plot_path = (
-                Path(__file__).resolve().parent / "plots" / f"narma_{scenario}.png"
-            )
+            plot_path = plots_dir / f"narma_{scenario}.png"
             save_plot(scenario, times, signals, plot_path)
     else:
         print(f"[!] Could not read trace from Redis (signals={names}, n={len(times)})")
 
 
 def main() -> None:
+    valid_scenarios = (*SCENARIOS, "all")
     parser = argparse.ArgumentParser(
-        description="Run NARMA-L2 Maglev showcase scenarios on RIVER."
+        description="Run NARMA-L2 Maglev showcase scenarios or plot saved CSV traces."
     )
-    parser.add_argument("host", help="RIVER server hostname or IP address")
+    parser.add_argument(
+        "host",
+        nargs="?",
+        help="RIVER server hostname/IP (not required with --from-csv)",
+    )
     parser.add_argument(
         "scenario",
-        choices=(*SCENARIOS, "all"),
-        help="Showcase scenario to run (or 'all' to run every scenario)",
+        nargs="?",
+        help=f"Scenario to run or plot: {{{','.join(valid_scenarios)}}}",
     )
     parser.add_argument(
         "--plot",
         action="store_true",
         help="Save PNG plot(s) to client/plots/narma_<scenario>.png",
     )
+    parser.add_argument(
+        "--save-csv",
+        action="store_true",
+        help="Export collected trace(s) to client/plots/narma_<scenario>.csv",
+    )
+    parser.add_argument(
+        "--from-csv",
+        action="store_true",
+        help=(
+            "Generate plot(s) directly from client/plots/narma_<scenario>.csv "
+            "without running RIVER or connecting to Redis"
+        ),
+    )
     args = parser.parse_args()
+    plots_dir = Path(__file__).resolve().parent / "plots"
+
+    if args.from_csv:
+        target = args.scenario or args.host or "all"
+        if target not in valid_scenarios:
+            opts = ", ".join(valid_scenarios)
+            parser.error(f"invalid scenario {target!r} (choose from {opts})")
+        selected = SCENARIOS if target == "all" else (target,)
+        if render_from_csv_dir(selected, plots_dir, plots_dir) == 0:
+            sys.exit(1)
+        return
+
+    if not args.host or not args.scenario:
+        parser.error("host and scenario are required unless --from-csv is specified")
+    if args.scenario not in valid_scenarios:
+        parser.error(
+            f"invalid scenario {args.scenario!r} "
+            f"(choose from {', '.join(valid_scenarios)})"
+        )
 
     redis_client = make_redis_client(args.host)
     selected = SCENARIOS if args.scenario == "all" else (args.scenario,)
 
     try:
         for scenario in selected:
-            execute_scenario(args.host, scenario, redis_client, args.plot)
+            execute_scenario(
+                args.host,
+                scenario,
+                redis_client,
+                args.plot,
+                args.save_csv,
+                plots_dir,
+            )
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         sys.exit(1)
