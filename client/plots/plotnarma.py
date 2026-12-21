@@ -411,7 +411,7 @@ def save_plot(
             x_axes, y_axes = ax2.transAxes.inverted().transform((label_x, label_y))
             ax2.yaxis.set_label_coords(x_axes, y_axes)
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(output_path, dpi=300, bbox_inches="tight")
+        fig.savefig(output_path, dpi=300, bbox_inches="tight", pad_inches=5 / 300)
         plt.close(fig)
     print(f"[+] Saved plot to {output_path}")
 
