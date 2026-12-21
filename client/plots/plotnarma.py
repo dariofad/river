@@ -236,10 +236,10 @@ def save_plot(
 
         # Panel 2: Internal states with dual Y-axes ([m/s] left, [-] right)
         ax1 = axes[1]
-        vel_color = "#d62728"
-        vel_label_color = "#b71c1c"
-        delay_color = "#9467bd"
-        delay_label_color = "#6a3d9a"
+        vel_color = "#8c234b"
+        vel_label_color = vel_color
+        delay_color = "#9683c2"
+        delay_label_color = delay_color
 
         has_vel = "Velocity_CSTATE" in signals
         has_delay = "UnitDelay4_DSTATE" in signals
@@ -301,10 +301,10 @@ def save_plot(
         # Panel 3: Controller parameters with dual Y-axes ([-] left, [A] right)
         if has_params:
             ax2 = axes[2]
-            b2_color = "#ff7f0e"
-            b2_label_color = "#c65102"
-            maxi_color = "#17becf"
-            maxi_label_color = "#0b7d8c"
+            b2_color = "#884007"
+            b2_label_color = b2_color
+            maxi_color = "#289e96"
+            maxi_label_color = maxi_color
 
             has_b2 = "NARMAL2Controller_B2" in signals
             has_maxi = "NARMAL2Controller_max_i" in signals
